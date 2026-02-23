@@ -1,91 +1,161 @@
-# ad-server-lite (VAST Ad Router MVP)
+# ad-server-lite (VAST Ad Router + Admin UI)
 
-Minimal VAST ad router that accepts supply requests, evaluates controls, calls demand VAST tags server-side, resolves wrappers, and returns first valid inline VAST from a waterfall.
+Fastify-based VAST ad router with admin UI for managing placements, demand endpoints, routing waterfall, and global controls.
 
 ## Stack
-- Node.js 20+
-- Fastify
-- Redis
-- Undici
-- fast-xml-parser
-- Docker Compose (api + redis)
+- API: Node.js 20+, Fastify
+- Admin UI: React + Vite + TypeScript + Tailwind
+- Redis: rate limits / caps / circuit breaker state
+- Persistence: SQLite (`better-sqlite3`) for admin-managed config
 
-## Features implemented
-- `GET /vast?placement_id=...` supply endpoint
-- Optional `POST /admin/reload-config` with `x-admin-token`
-- `GET /health` and `GET /metrics`
-- Structured JSON logs with: request_id, placement_id, ip_hash, outcome, chosen_demand_id, latency_ms, errors
-- Server-side demand fetch only (waterfall)
-- VAST XML parsing/validation
-- Wrapper resolution with max depth
-- Global deadline enforcement for whole request
-- Failure fallback to next demand in waterfall
-- Controls:
-  - IP token-bucket rate limit
-  - Placement token-bucket rate limit
-  - Global + per-demand concurrency limits
-  - Per-demand QPS bucket
-  - Per-demand daily cap
-  - Circuit breaker per demand (closed/open/half-open)
-  - Frequency cap (Redis TTL)
-- SSRF protections:
-  - allowlisted hostnames only
-  - http/https only
-  - private IP ranges blocked
+## Features
+- Public endpoints:
+  - `GET /vast`
+  - `GET /health`
+  - `GET /metrics`
+- Admin API (`/admin/*`, Bearer token required):
+  - Placements CRUD
+  - Demand endpoints CRUD
+  - Routing reorder per placement
+  - Global controls update
+  - `POST /admin/apply` (atomic runtime swap)
+  - `POST /admin/test-demand`
+  - `GET /admin/export-config` (YAML-compatible shape)
+- Optional compatibility endpoint:
+  - `POST /admin/reload-config` with `x-admin-token` (reloads from file)
 
-## Project structure
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/server.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/router/vast.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/demand/fetcher.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/controls/*.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/security/ssrf.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/src/metrics.js`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/config/config.yaml`
-- `/Users/roeyharari/Documents/New project/ad-server-lite/test/*.test.js`
+## Repo layout
+- `/Users/roeyharari/Documents/New project/ad-server-lite/src` API source
+- `/Users/roeyharari/Documents/New project/ad-server-lite/apps/admin` Admin UI
+- `/Users/roeyharari/Documents/New project/ad-server-lite/config/config.yaml` seed config
+- `/Users/roeyharari/Documents/New project/ad-server-lite/migrations/001_init.sql` SQLite schema
 
-## Run locally
+## Environment variables
+- `ADMIN_TOKEN` (required for `/admin/*`)
+- `REDIS_URL` (default `redis://127.0.0.1:6379`, supports `memory://local` for local fallback)
+- `DB_PATH` (default `./data/admin.db`)
+- `CONFIG_PATH` (seed config)
+- `PORT`, `HOST`
+
+## Run in dev (local)
+API:
 ```bash
 cd /Users/roeyharari/Documents/New\ project/ad-server-lite
 npm install
-npm test
-npm start
+ADMIN_TOKEN=changeme REDIS_URL=memory://local npm start
 ```
 
-If Redis is not available locally, use local-only in-memory mode:
+Admin UI:
 ```bash
-REDIS_URL=memory://local npm start
+cd /Users/roeyharari/Documents/New\ project/ad-server-lite/apps/admin
+npm install
+VITE_API_BASE=http://localhost:3000 npm run dev
 ```
 
-## Run with Docker
+Open UI at `http://localhost:5173`.
+
+## Run tests
 ```bash
 cd /Users/roeyharari/Documents/New\ project/ad-server-lite
-docker compose up --build
+npm test
 ```
 
-## Example curl requests
-Valid placement request path (may no-fill if no demand returns valid inline VAST):
+## Docker compose
 ```bash
-curl -i "http://localhost:3000/vast?placement_id=pre_roll_home&url=https%3A%2F%2Fpublisher.example%2Fvideo&cb=1"
+cd /Users/roeyharari/Documents/New\ project/ad-server-lite
+docker compose up
 ```
 
-No-fill example:
+Services:
+- API: `http://localhost:3000`
+- Admin UI (dev server): `http://localhost:5173`
+- Redis: `localhost:6379`
+
+## Production build path for admin UI
+Build UI:
 ```bash
-curl -i "http://localhost:3000/vast?placement_id=mid_roll_article&url=https%3A%2F%2Fpublisher.example%2Fstory&cb=2"
+cd /Users/roeyharari/Documents/New\ project/ad-server-lite/apps/admin
+npm install
+npm run build
 ```
 
-Rate-limit example (burst requests from same IP):
+Serve from API:
 ```bash
-for i in $(seq 1 60); do
-  curl -s -o /dev/null -w "%{http_code}\n" "http://localhost:3000/vast?placement_id=pre_roll_home&url=https%3A%2F%2Fpublisher.example%2Fvideo&cb=$i";
-done
+cd /Users/roeyharari/Documents/New\ project/ad-server-lite
+ADMIN_UI_DIST=/Users/roeyharari/Documents/New\ project/ad-server-lite/apps/admin/dist ADMIN_TOKEN=changeme npm start
 ```
 
-Admin reload config:
+UI is served at `/admin-ui`.
+
+## Admin API curl examples
+Set token:
 ```bash
-curl -i -X POST "http://localhost:3000/admin/reload-config" -H "x-admin-token: changeme"
+export TOKEN=changeme
 ```
 
-Metrics:
+Create placement:
 ```bash
-curl -s "http://localhost:3000/metrics"
+curl -i -X POST http://localhost:3000/admin/placements \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "content-type: application/json" \
+  -d '{
+    "placement_id":"pre_roll_custom",
+    "name":"Pre-roll Custom",
+    "allowed_domains":["publisher.example"],
+    "mode":"waterfall",
+    "freq_cap_per_day":3,
+    "per_ip_ratelimit":{"refill_per_sec":20,"burst":20},
+    "per_placement_ratelimit":{"refill_per_sec":100,"burst":120}
+  }'
+```
+
+Create demand endpoint:
+```bash
+curl -i -X POST http://localhost:3000/admin/demand-endpoints \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "content-type: application/json" \
+  -d '{
+    "demand_id":"demand_custom",
+    "name":"Demand Custom",
+    "vast_url_template":"https://example.com/vast?placement={placement_id}&cb={cb}",
+    "timeout_ms":250,
+    "priority":1,
+    "qps_limit":{"refill_per_sec":10,"burst":10},
+    "daily_cap":1000,
+    "max_concurrent":5,
+    "allowed_hosts":["example.com"]
+  }'
+```
+
+Set routing order:
+```bash
+curl -i -X PUT http://localhost:3000/admin/routing/pre_roll_custom \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"demand_ids":["demand_custom"]}'
+```
+
+Apply runtime config atomically:
+```bash
+curl -i -X POST http://localhost:3000/admin/apply \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Export current config in router shape:
+```bash
+curl -s http://localhost:3000/admin/export-config \
+  -H "Authorization: Bearer $TOKEN"
+```
+
+Test demand tag:
+```bash
+curl -s -X POST http://localhost:3000/admin/test-demand \
+  -H "Authorization: Bearer $TOKEN" \
+  -H "content-type: application/json" \
+  -d '{"demand_id":"demand_custom","sample_params":{"placement_id":"pre_roll_custom"}}'
+```
+
+Call VAST:
+```bash
+curl -i "http://localhost:3000/vast?placement_id=pre_roll_custom&url=https%3A%2F%2Fpublisher.example%2Fwatch&cb=123"
 ```
