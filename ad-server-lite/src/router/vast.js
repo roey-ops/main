@@ -10,13 +10,14 @@ import {
 import { demandCallsTotal, requestLatencyMs, requestsTotal } from '../metrics.js';
 
 export async function vastRoutes(fastify, options) {
-  const { getConfig, redis, concurrency } = options;
+  const { getRuntime, redis } = options;
 
   fastify.get('/vast', async (request, reply) => {
     const startedAt = Date.now();
     const errors = [];
     const query = request.query || {};
-    const config = getConfig();
+    const runtime = getRuntime();
+    const config = runtime.config;
 
     const placementId = String(query.placement_id || '');
     if (!placementId) {
@@ -39,10 +40,14 @@ export async function vastRoutes(fastify, options) {
       return reply.code(400).send({ error: 'url domain not allowed for placement' });
     }
 
+    const ipLimiter = placement.per_ip_ratelimit || config.global_controls.per_ip_ratelimit;
+    const placementLimiter =
+      placement.per_placement_ratelimit || config.global_controls.per_placement_ratelimit;
+
     const ipRate = await takeToken(
       redis,
       `rl:ip:${ip}`,
-      config.global_controls.per_ip_ratelimit,
+      ipLimiter,
       Date.now(),
       1,
     );
@@ -55,7 +60,7 @@ export async function vastRoutes(fastify, options) {
     const placementRate = await takeToken(
       redis,
       `rl:placement:${placementId}`,
-      config.global_controls.per_placement_ratelimit,
+      placementLimiter,
       Date.now(),
       1,
     );
@@ -96,14 +101,25 @@ export async function vastRoutes(fastify, options) {
         break;
       }
 
-      const gate = await canAttemptDemand(redis, demand, Date.now());
+      const gate = await canAttemptDemand(
+        redis,
+        {
+          ...demand,
+          cb_controls: {
+            failure_threshold: config.global_controls.cb_failure_threshold,
+            cooldown_ms: config.global_controls.cb_cooldown_ms,
+            half_open_probes: config.global_controls.cb_half_open_probes,
+          },
+        },
+        Date.now(),
+      );
       if (!gate.allowed) {
         errors.push(`${demandId}_${gate.reason}`);
         demandCallsTotal.inc({ demand_id: demandId, result: gate.reason });
         continue;
       }
 
-      const release = await concurrency.acquire(demandId, deadlineAt);
+      const release = await runtime.concurrency.acquire(demandId, deadlineAt);
       if (!release) {
         errors.push(`${demandId}_concurrency_blocked`);
         demandCallsTotal.inc({ demand_id: demandId, result: 'concurrency_blocked' });
@@ -151,10 +167,15 @@ export async function vastRoutes(fastify, options) {
           return reply.code(200).send(fetched.xml);
         }
 
-        await recordDemandFailure(redis, demandId, Date.now());
+        errors.push(`${demandId}_${fetched.reason || 'invalid'}`);
+        await recordDemandFailure(redis, demandId, Date.now(), {
+          failure_threshold: config.global_controls.cb_failure_threshold,
+        });
         demandCallsTotal.inc({ demand_id: demandId, result: fetched.reason || 'invalid' });
       } catch (error) {
-        await recordDemandFailure(redis, demandId, Date.now());
+        await recordDemandFailure(redis, demandId, Date.now(), {
+          failure_threshold: config.global_controls.cb_failure_threshold,
+        });
         errors.push(`${demandId}_${error.message || 'unknown_error'}`);
         demandCallsTotal.inc({ demand_id: demandId, result: 'error' });
       } finally {

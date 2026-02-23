@@ -5,7 +5,7 @@ const WINDOW_MS = 60_000;
 export async function canAttemptDemand(redis, demand, now = Date.now()) {
   const demandId = demand.id;
 
-  const breaker = await getCircuitState(redis, demandId, now);
+  const breaker = await getCircuitState(redis, demandId, now, demand.cb_controls);
   if (!breaker.allowed) {
     return { allowed: false, reason: breaker.reason };
   }
@@ -37,14 +37,14 @@ export async function recordDemandSuccess(redis, demandId) {
   });
 }
 
-export async function recordDemandFailure(redis, demandId, now = Date.now()) {
+export async function recordDemandFailure(redis, demandId, now = Date.now(), controls = null) {
   const failuresKey = breakerFailuresKey(demandId);
   await redis.zAdd(failuresKey, [{ score: now, value: `${now}-${Math.random().toString(16).slice(2)}` }]);
   await redis.zRemRangeByScore(failuresKey, 0, now - WINDOW_MS);
   await redis.expire(failuresKey, 180);
 
   const failures = await redis.zCard(failuresKey);
-  const threshold = Number(process.env.CB_FAILURE_THRESHOLD || 5);
+  const threshold = Number(controls?.failure_threshold || process.env.CB_FAILURE_THRESHOLD || 5);
   if (failures >= threshold) {
     const stateKey = breakerStateKey(demandId);
     await redis.hSet(stateKey, {
@@ -56,7 +56,7 @@ export async function recordDemandFailure(redis, demandId, now = Date.now()) {
   }
 }
 
-async function getCircuitState(redis, demandId, now) {
+async function getCircuitState(redis, demandId, now, controls) {
   const stateKey = breakerStateKey(demandId);
   const state = await redis.hGetAll(stateKey);
 
@@ -65,8 +65,10 @@ async function getCircuitState(redis, demandId, now) {
     return { allowed: true, halfOpenProbe: false };
   }
 
-  const cooldownMs = Number(process.env.CB_COOLDOWN_MS || 20_000);
-  const maxHalfOpenProbes = Number(process.env.CB_HALF_OPEN_PROBES || 1);
+  const cooldownMs = Number(controls?.cooldown_ms || process.env.CB_COOLDOWN_MS || 20_000);
+  const maxHalfOpenProbes = Number(
+    controls?.half_open_probes || process.env.CB_HALF_OPEN_PROBES || 1,
+  );
 
   if (currentState === 'open') {
     const openedAt = Number(state.opened_at || '0');

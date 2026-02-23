@@ -25,6 +25,54 @@ export async function fetchDemandVast({
   });
 }
 
+export async function inspectDemandTag({
+  initialUrl,
+  allowedHosts,
+  wrapperDepthMax,
+  timeoutMs,
+}) {
+  let currentUrl = initialUrl;
+  let wrapperDepthResolved = 0;
+  const seen = new Set();
+
+  for (let depth = 0; depth <= wrapperDepthMax; depth += 1) {
+    if (seen.has(currentUrl)) {
+      return { ok: false, reason: 'wrapper_loop_detected' };
+    }
+    seen.add(currentUrl);
+
+    const safe = await assertSafeUrl(currentUrl, allowedHosts);
+    if (!safe.ok) {
+      return { ok: false, reason: `ssrf_${safe.reason}` };
+    }
+
+    const xml = await fetchVastXml(currentUrl, timeoutMs);
+    const parsed = parseVast(xml);
+    if (!parsed.ok) {
+      return { ok: false, reason: parsed.reason };
+    }
+
+    if (parsed.type === 'inline') {
+      return {
+        ok: true,
+        summary: {
+          type: 'inline',
+          wrapper_depth_resolved: wrapperDepthResolved,
+          has_media_file: true,
+        },
+      };
+    }
+
+    wrapperDepthResolved += 1;
+    if (depth === wrapperDepthMax) {
+      return { ok: false, reason: 'wrapper_depth_exceeded' };
+    }
+    currentUrl = parsed.wrapperUrl;
+  }
+
+  return { ok: false, reason: 'unknown' };
+}
+
 export async function resolveVastWaterfall({
   initialUrl,
   wrapperDepthMax,
