@@ -1,0 +1,76 @@
+placements:
+  - placement_id: pre_roll_home
+    allowed_domains:
+      - publisher.example
+      - news.example
+    mode: waterfall
+    frequency_cap:
+      max_impressions: 3
+      window_seconds: 86400
+
+  - placement_id: mid_roll_article
+    allowed_domains:
+      - publisher.example
+      - sports.example
+    mode: waterfall
+    frequency_cap:
+      max_impressions: 4
+      window_seconds: 86400
+
+demand_endpoints:
+  - id: demand_alpha
+    vast_url_template: https://example.com/vast?placement={placement_id}&cb={cb}
+    priority: 1
+    timeout_ms: 350
+    qps_limit:
+      refill_per_sec: 30
+      burst: 30
+    daily_cap: 200000
+    max_concurrent: 25
+    allowed_hosts:
+      - example.com
+
+  - id: demand_beta
+    vast_url_template: https://ads.example.net/vast?pid={placement_id}&cb={cb}
+    priority: 2
+    timeout_ms: 350
+    qps_limit:
+      refill_per_sec: 15
+      burst: 15
+    daily_cap: 100000
+    max_concurrent: 15
+    allowed_hosts:
+      - ads.example.net
+
+  - id: demand_gamma
+    vast_url_template: https://video.example.org/vast?placement={placement_id}
+    priority: 3
+    timeout_ms: 250
+    qps_limit:
+      refill_per_sec: 10
+      burst: 10
+    daily_cap: 50000
+    max_concurrent: 10
+    allowed_hosts:
+      - video.example.org
+
+routing:
+  pre_roll_home:
+    - demand_alpha
+    - demand_beta
+    - demand_gamma
+  mid_roll_article:
+    - demand_beta
+    - demand_alpha
+    - demand_gamma
+
+global_controls:
+  overall_deadline_ms: 900
+  wrapper_depth_max: 3
+  max_concurrent_fetches: 60
+  per_ip_ratelimit:
+    refill_per_sec: 20
+    burst: 30
+  per_placement_ratelimit:
+    refill_per_sec: 100
+    burst: 120

@@ -1,0 +1,22 @@
+services:
+  redis:
+    image: redis:7-alpine
+    ports:
+      - "6379:6379"
+    command: ["redis-server", "--save", "", "--appendonly", "no"]
+
+  api:
+    build:
+      context: .
+      dockerfile: Dockerfile
+    environment:
+      - PORT=3000
+      - HOST=0.0.0.0
+      - REDIS_URL=redis://redis:6379
+      - CONFIG_PATH=/app/config/config.yaml
+      - ADMIN_TOKEN=changeme
+      - UID_SALT=rotate-me
+    ports:
+      - "3000:3000"
+    depends_on:
+      - redis
