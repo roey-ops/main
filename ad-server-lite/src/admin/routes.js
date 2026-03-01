@@ -1,6 +1,7 @@
 import { requireAdminAuth } from './auth.js';
 import { buildRuntime, swapRuntime } from '../runtime.js';
 import { inspectDemandTag } from '../demand/fetcher.js';
+import { interpolateDemandUrl } from '../demand/template.js';
 import { assertSafeUrl } from '../security/ssrf.js';
 
 export async function adminRoutes(fastify, options) {
@@ -141,7 +142,8 @@ export async function adminRoutes(fastify, options) {
       return reply.code(400).send({ error: 'demand_id or raw_vast_url_template is required' });
     }
 
-    const url = interpolateUrl(demandConfig.vast_url_template, {
+    const url = interpolateDemandUrl(demandConfig.vast_url_template, {
+      ...sample,
       placement_id: sample.placement_id || 'test-placement',
       cb: sample.cb || String(Date.now()),
       ip: sample.ip || '198.51.100.10',
@@ -181,9 +183,6 @@ function normalizePlacementPayload(body, creating) {
   }
 
   const allowedDomains = splitList(body.allowed_domains);
-  if (!allowedDomains.length) {
-    return { ok: false, error: 'allowed_domains must contain at least one domain' };
-  }
 
   return {
     ok: true,
@@ -206,10 +205,6 @@ function normalizeDemandPayload(body, creating) {
   }
 
   const template = String(body.vast_url_template || '').trim();
-  if (!template.includes('{placement_id}')) {
-    return { ok: false, error: 'vast_url_template must include {placement_id}' };
-  }
-
   let parsed;
   try {
     parsed = new URL(template.replace('{placement_id}', 'x').replace('{cb}', '1'));
@@ -308,11 +303,4 @@ function parseLimiter(value) {
     return null;
   }
   return { refill_per_sec: refill, burst };
-}
-
-function interpolateUrl(template, values) {
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, key) => {
-    const raw = values[key] ?? '';
-    return encodeURIComponent(String(raw));
-  });
 }

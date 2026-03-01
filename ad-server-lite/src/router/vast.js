@@ -1,5 +1,6 @@
 import crypto from 'node:crypto';
 import { fetchDemandVast } from '../demand/fetcher.js';
+import { interpolateDemandUrl } from '../demand/template.js';
 import { takeToken } from '../controls/tokenBucket.js';
 import { canServeByFrequency, recordImpression } from '../controls/frequencyCap.js';
 import {
@@ -34,11 +35,6 @@ export async function vastRoutes(fastify, options) {
     const ip = extractIp(request, query);
     const ua = String(request.headers['user-agent'] || query.ua || '');
     const pageUrl = query.url ? String(query.url) : '';
-
-    if (pageUrl && !isAllowedDomain(pageUrl, placement.allowed_domains || [])) {
-      requestsTotal.inc({ outcome: 'bad_request' });
-      return reply.code(400).send({ error: 'url domain not allowed for placement' });
-    }
 
     const ipLimiter = placement.per_ip_ratelimit || config.global_controls.per_ip_ratelimit;
     const placementLimiter =
@@ -126,7 +122,8 @@ export async function vastRoutes(fastify, options) {
         continue;
       }
 
-      const demandUrl = interpolateUrl(demand.vast_url_template, {
+      const demandUrl = interpolateDemandUrl(demand.vast_url_template, {
+        ...Object.fromEntries(Object.entries(query).map(([k, v]) => [k, String(v)])),
         placement_id: placementId,
         ip,
         ua,
@@ -201,13 +198,6 @@ export async function vastRoutes(fastify, options) {
   });
 }
 
-function interpolateUrl(template, values) {
-  return template.replace(/\{([a-zA-Z0-9_]+)\}/g, (_, key) => {
-    const raw = values[key] ?? '';
-    return encodeURIComponent(String(raw));
-  });
-}
-
 function extractIp(request, query) {
   const xfwd = request.headers['x-forwarded-for'];
   if (xfwd) {
@@ -217,15 +207,6 @@ function extractIp(request, query) {
     return String(query.ip);
   }
   return request.ip || '0.0.0.0';
-}
-
-function isAllowedDomain(url, allowedDomains) {
-  try {
-    const hostname = new URL(url).hostname.toLowerCase();
-    return allowedDomains.some((d) => d.toLowerCase() === hostname);
-  } catch {
-    return false;
-  }
 }
 
 function makeFallbackUser(ip, ua) {

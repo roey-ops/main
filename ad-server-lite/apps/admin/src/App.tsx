@@ -75,11 +75,6 @@ export function App() {
       return;
     }
 
-    if (!placementForm.allowed_domains.length) {
-      setError('at least one allowed domain is required');
-      return;
-    }
-
     try {
       setError('');
       const exists = placements.some((p) => p.placement_id === placementForm.placement_id);
@@ -101,11 +96,6 @@ export function App() {
       setError('demand_id and vast_url_template are required');
       return;
     }
-    if (!demandForm.vast_url_template.includes('{placement_id}')) {
-      setError('vast_url_template must include {placement_id}');
-      return;
-    }
-
     try {
       setError('');
       const exists = demands.some((d) => d.demand_id === demandForm.demand_id);

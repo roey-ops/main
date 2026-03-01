@@ -71,6 +71,13 @@ Services:
 - Admin UI (dev server): `http://localhost:5173`
 - Redis: `localhost:6379`
 
+## Cloudflare production (Option A)
+Use Cloudflare as edge/security and run API on VM/container:
+- Full runbook: `/Users/roeyharari/Documents/New project/ad-server-lite/deploy/cloudflare/README.md`
+- Tunnel template: `/Users/roeyharari/Documents/New project/ad-server-lite/deploy/cloudflare/cloudflared-config.example.yml`
+- Optional Nginx local proxy template: `/Users/roeyharari/Documents/New project/ad-server-lite/deploy/cloudflare/nginx-api.conf.example`
+- Admin Pages env example: `/Users/roeyharari/Documents/New project/ad-server-lite/apps/admin/.env.production.example`
+
 ## Production build path for admin UI
 Build UI:
 ```bash
