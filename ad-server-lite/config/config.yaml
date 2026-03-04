@@ -54,15 +54,30 @@ demand_endpoints:
     allowed_hosts:
       - video.example.org
 
+  - id: demand_siprocal_ready
+    name: Siprocal-Ready
+    vast_url_template: 'https://mobile.siprocalads.com/vast?uid=LE1HFEO2IH1AB0ONNC199SL5VG&player_width=[REPLACE]&player_height=[REPLACE]&ip_address=[REPLACE]&latlng=[REPLACE]&lat=[REPLACE]&long=[REPLACE]&ua=[REPLACE]&app_name=[REPLACE]&app_id=[REPLACE]&app_uri=[REPLACE]&app_ver=[REPLACE]&schain=[REPLACE]&did=[REPLACE]&did_type=[REPLACE]&us_privacy=[REPLACE]&gpp=[REPLACE]&lmt=[REPLACE]&coppa=[REPLACE]&network_name=[REPLACE]&channel_name=[REPLACE]&content_episode=[REPLACE]&content_title=[REPLACE]&content_series=[REPLACE]&content_genre=[REPLACE]&content_cat=[REPLACE]&content_prodq=[REPLACE]&content_qagmediarating=[REPLACE]&content_livestream=[REPLACE]&content_len=[REPLACE]&content_language=[REPLACE]&pod_size=[REPLACE]&pod_max_dur=[REPLACE]&pod_min_ad_dur=[REPLACE]&pod_max_ad_dur=[REPLACE]&gdpr=[REPLACE]&gdpr_consent=[REPLACE]&gdpr_pd=[REPLACE]'
+    priority: 4
+    timeout_ms: 800
+    qps_limit:
+      refill_per_sec: 20
+      burst: 20
+    daily_cap: 500000
+    max_concurrent: 20
+    allowed_hosts:
+      - mobile.siprocalads.com
+
 routing:
   pre_roll_home:
     - demand_alpha
     - demand_beta
     - demand_gamma
+    - demand_siprocal_ready
   mid_roll_article:
     - demand_beta
     - demand_alpha
     - demand_gamma
+    - demand_siprocal_ready
 
 global_controls:
   overall_deadline_ms: 900
