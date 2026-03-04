@@ -171,7 +171,6 @@ async function fetchVastXml(url, timeoutMs) {
       method: 'GET',
       headers: { Accept: 'application/xml,text/xml,*/*' },
       signal: controller.signal,
-      throwOnError: false,
     });
 
     if (statusCode !== 200) {
