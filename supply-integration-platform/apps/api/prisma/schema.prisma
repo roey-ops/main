@@ -1,0 +1,316 @@
+generator client {
+  provider = "prisma-client-js"
+}
+
+datasource db {
+  provider = "postgresql"
+  url      = env("DATABASE_URL")
+}
+
+enum Status {
+  ACTIVE
+  INACTIVE
+  DISABLED
+  ERROR
+  PENDING
+  ARCHIVED
+}
+
+enum SourceType {
+  MEDIAOCEAN
+  MANUAL
+  CUSTOM
+}
+
+enum ConnectionType {
+  PUBMATIC
+  GENERIC_SSP
+}
+
+enum PlacementType {
+  WEB
+  VIDEO
+  APP
+  CTV
+  DISPLAY
+  AUDIO
+}
+
+enum RouteMode {
+  PRIMARY
+  FALLBACK
+  MIRROR
+  TEST
+}
+
+enum ThrottleScope {
+  GLOBAL
+  ORGANIZATION
+  SOURCE
+  PLACEMENT
+  PROPERTY
+  ADMIN_API
+}
+
+enum EventSeverity {
+  INFO
+  WARN
+  ERROR
+  CRITICAL
+}
+
+enum LogDirection {
+  INBOUND
+  OUTBOUND
+  INTERNAL
+}
+
+enum HealthState {
+  HEALTHY
+  DEGRADED
+  DOWN
+}
+
+enum UserRole {
+  SUPER_ADMIN
+  ORG_ADMIN
+  OPERATOR
+  ANALYST
+}
+
+model Organization {
+  id               String           @id @default(cuid())
+  name             String
+  slug             String           @unique
+  status           Status           @default(ACTIVE)
+  settings         Json?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  users            User[]
+  properties       Property[]
+  supplySources    SupplySource[]
+  placements       Placement[]
+  sspConnections   SspConnection[]
+  demandRoutes     DemandRoute[]
+  requestLogs      RequestLog[]
+  throttleRules    ThrottleRule[]
+  healthEvents     HealthEvent[]
+}
+
+model User {
+  id             String        @id @default(cuid())
+  organizationId String?
+  email          String        @unique
+  passwordHash   String
+  name           String
+  role           UserRole      @default(ORG_ADMIN)
+  status         Status        @default(ACTIVE)
+  lastLoginAt    DateTime?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+}
+
+model Property {
+  id             String        @id @default(cuid())
+  organizationId String
+  name           String
+  code           String        @unique
+  status         Status        @default(ACTIVE)
+  domain         String?
+  appBundle      String?
+  platform       PlacementType @default(WEB)
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization  @relation(fields: [organizationId], references: [id])
+  placements     Placement[]
+
+  @@index([organizationId])
+}
+
+model SupplySource {
+  id                 String        @id @default(cuid())
+  organizationId     String
+  name               String
+  code               String        @unique
+  type               SourceType
+  status             Status        @default(PENDING)
+  adapterKey         String
+  upstreamExternalId String?
+  authConfig         Json?
+  syncConfig         Json?
+  lastSyncAt         DateTime?
+  syncStatus         Status        @default(PENDING)
+  notes              String?
+  createdAt          DateTime      @default(now())
+  updatedAt          DateTime      @updatedAt
+  organization       Organization  @relation(fields: [organizationId], references: [id])
+  placements         Placement[]
+  requestLogs        RequestLog[]
+  throttleRules      ThrottleRule[]
+
+  @@index([organizationId])
+  @@index([status])
+}
+
+model Placement {
+  id                  String            @id @default(cuid())
+  organizationId      String
+  propertyId          String
+  supplySourceId      String
+  name                String
+  code                String            @unique
+  externalPlacementId String?
+  status              Status            @default(ACTIVE)
+  type                PlacementType
+  format              String
+  width               Int?
+  height              Int?
+  floorCpm            Decimal?          @db.Decimal(10, 4)
+  currency            String            @default("USD")
+  metadata            Json?
+  createdAt           DateTime          @default(now())
+  updatedAt           DateTime          @updatedAt
+  organization        Organization      @relation(fields: [organizationId], references: [id])
+  property            Property          @relation(fields: [propertyId], references: [id])
+  supplySource        SupplySource      @relation(fields: [supplySourceId], references: [id])
+  pubmaticMappings    PubmaticMapping[]
+  demandRoutes        DemandRoute[]
+  requestLogs         RequestLog[]
+  throttleRules       ThrottleRule[]
+
+  @@index([organizationId])
+  @@index([propertyId])
+  @@index([supplySourceId])
+}
+
+model SspConnection {
+  id               String           @id @default(cuid())
+  organizationId   String
+  name             String
+  code             String           @unique
+  type             ConnectionType
+  status           Status           @default(PENDING)
+  endpointBaseUrl  String?
+  authConfig       Json?
+  settings         Json?
+  lastSyncedAt     DateTime?
+  lastValidatedAt  DateTime?
+  createdAt        DateTime         @default(now())
+  updatedAt        DateTime         @updatedAt
+  organization     Organization     @relation(fields: [organizationId], references: [id])
+  pubmaticMappings PubmaticMapping[]
+  demandRoutes     DemandRoute[]
+
+  @@index([organizationId])
+}
+
+model PubmaticMapping {
+  id                     String        @id @default(cuid())
+  placementId            String
+  sspConnectionId        String
+  status                 Status        @default(PENDING)
+  pubmaticSiteId         String?
+  pubmaticAdUnitId       String?
+  pubmaticAdUnitName     String?
+  pubmaticPublisherId    String?
+  payloadSnapshot        Json?
+  validationErrors       Json?
+  lastExportedAt         DateTime?
+  lastExportStatus       Status        @default(PENDING)
+  createdAt              DateTime      @default(now())
+  updatedAt              DateTime      @updatedAt
+  placement              Placement     @relation(fields: [placementId], references: [id])
+  sspConnection          SspConnection @relation(fields: [sspConnectionId], references: [id])
+
+  @@unique([placementId, sspConnectionId])
+  @@index([status])
+}
+
+model DemandRoute {
+  id                  String         @id @default(cuid())
+  organizationId      String
+  placementId         String
+  sspConnectionId     String
+  name                String
+  priority            Int            @default(100)
+  routeMode           RouteMode      @default(PRIMARY)
+  status              Status         @default(ACTIVE)
+  trafficPercent      Int            @default(100)
+  allowlistedDomains  String[]
+  blocklistedDomains  String[]
+  filters             Json?
+  notes               String?
+  createdAt           DateTime       @default(now())
+  updatedAt           DateTime       @updatedAt
+  organization        Organization   @relation(fields: [organizationId], references: [id])
+  placement           Placement      @relation(fields: [placementId], references: [id])
+  sspConnection       SspConnection  @relation(fields: [sspConnectionId], references: [id])
+  requestLogs         RequestLog[]
+
+  @@index([organizationId])
+  @@index([placementId, status, priority])
+}
+
+model RequestLog {
+  id             String        @id @default(cuid())
+  organizationId String?
+  supplySourceId String?
+  placementId    String?
+  demandRouteId  String?
+  traceId        String
+  direction      LogDirection
+  statusCode     Int?
+  latencyMs      Int?
+  requestPath    String
+  method         String
+  domain         String?
+  propertyCode   String?
+  errorMessage   String?
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  supplySource   SupplySource? @relation(fields: [supplySourceId], references: [id])
+  placement      Placement?    @relation(fields: [placementId], references: [id])
+  demandRoute    DemandRoute?  @relation(fields: [demandRouteId], references: [id])
+
+  @@index([traceId])
+  @@index([createdAt])
+}
+
+model ThrottleRule {
+  id             String        @id @default(cuid())
+  organizationId String?
+  supplySourceId String?
+  placementId    String?
+  name           String
+  scope          ThrottleScope
+  status         Status        @default(ACTIVE)
+  requestsPerMin Int
+  burstLimit     Int
+  allowlist      String[]
+  blocklist      String[]
+  filters        Json?
+  createdAt      DateTime      @default(now())
+  updatedAt      DateTime      @updatedAt
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+  supplySource   SupplySource? @relation(fields: [supplySourceId], references: [id])
+  placement      Placement?    @relation(fields: [placementId], references: [id])
+
+  @@index([scope, status])
+}
+
+model HealthEvent {
+  id             String        @id @default(cuid())
+  organizationId String?
+  service        String
+  state          HealthState
+  severity       EventSeverity
+  message        String
+  metadata       Json?
+  createdAt      DateTime      @default(now())
+  organization   Organization? @relation(fields: [organizationId], references: [id])
+
+  @@index([service, createdAt])
+}

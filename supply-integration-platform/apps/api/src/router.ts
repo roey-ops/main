@@ -1,0 +1,32 @@
+import { Router } from "express";
+import { authRouter } from "./modules/auth/routes";
+import { organizationsRouter } from "./modules/organizations/routes";
+import { propertiesRouter } from "./modules/properties/routes";
+import { supplySourcesRouter } from "./modules/supply-sources/routes";
+import { placementsRouter } from "./modules/placements/routes";
+import { sspConnectionsRouter } from "./modules/ssp-connections/routes";
+import { mediaoceanRouter } from "./modules/mediaocean/routes";
+import { pubmaticRouter } from "./modules/pubmatic/routes";
+import { routingRouter } from "./modules/routing/routes";
+import { requestLogsRouter } from "./modules/request-logs/routes";
+import { throttleRulesRouter } from "./modules/throttle-rules/routes";
+import { healthEventsRouter } from "./modules/health-events/routes";
+import { healthRouter } from "./modules/health/routes";
+import { authenticate } from "./middleware/authenticate";
+
+export const apiRouter = Router();
+
+apiRouter.use("/auth", authRouter);
+apiRouter.use("/health", healthRouter);
+apiRouter.use(authenticate);
+apiRouter.use("/organizations", organizationsRouter);
+apiRouter.use("/properties", propertiesRouter);
+apiRouter.use("/supply-sources", supplySourcesRouter);
+apiRouter.use("/placements", placementsRouter);
+apiRouter.use("/ssp-connections", sspConnectionsRouter);
+apiRouter.use("/mediaocean", mediaoceanRouter);
+apiRouter.use("/pubmatic", pubmaticRouter);
+apiRouter.use("/routing", routingRouter);
+apiRouter.use("/request-logs", requestLogsRouter);
+apiRouter.use("/throttle-rules", throttleRulesRouter);
+apiRouter.use("/health-events", healthEventsRouter);
